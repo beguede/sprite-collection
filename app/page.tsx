@@ -366,9 +366,13 @@ export default function Home() {
     <header className="topbar">
       <div className="brand"><div className="brandmark">✦</div><div><strong>SPRITE COLLECTION</strong><span>FORTNITE INFINITO · TEMPORADA 1</span></div></div>
       <div className="topbar-actions"><span className={`local ${syncState === 'error' ? 'sync-error' : ''}`}>{syncLabel}</span>
-        {user?.app_metadata?.is_admin === true && <Link className="account-toggle admin-link" href="/admin">Admin</Link>}
-        <button className="account-toggle" onClick={() => setAccountOpen((open) => !open)}>
-          {user ? user.email : 'Entrar / Criar conta'}
+        {user?.app_metadata?.is_admin === true && <Link className="account-toggle admin-link" href="/admin" aria-label="Administração" title="Administração">
+          <svg className="header-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 8V4H5v7h4"/><path d="M8 8h12v12H8z"/><path d="M12 12h4M12 16h4"/></svg>
+          <span className="header-action-label">Admin</span>
+        </Link>}
+        <button className="account-toggle" onClick={() => setAccountOpen((open) => !open)} aria-label={user ? `Conta de ${user.email}` : 'Entrar ou criar conta'} title={user ? user.email : 'Entrar ou criar conta'}>
+          <svg className="header-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.2 3.2-5 7-5s6.2 1.8 7 5"/></svg>
+          <span className="header-action-label">{user ? user.email : 'Entrar / Criar conta'}</span>
         </button>
       </div>
     </header>
