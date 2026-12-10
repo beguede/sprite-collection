@@ -33,6 +33,7 @@ const initialCharacteristics: Record<string, SpriteCharacteristics> = Object.fro
     imagePath: getSpriteImagePath(sprite.code, sprite.name),
   },
 ]));
+const initialNames: Record<string, string> = Object.fromEntries(catalog.map((sprite) => [id(sprite.code, sprite.name), sprite.name]));
 
 function normalizeProgress(value: unknown): Store {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return initial;
@@ -107,6 +108,7 @@ export default function Home() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [progress, setProgress] = useState<Store>(initial);
   const [characteristics, setCharacteristics] = useState(initialCharacteristics);
+  const [catalogNames, setCatalogNames] = useState(initialNames);
   const [ready, setReady] = useState(false);
   const [hasSavedLocalProgress, setHasSavedLocalProgress] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -138,14 +140,18 @@ export default function Home() {
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-    supabase.from('sprites').select('id, rarity, direct_from_vault, image_path').then(({ data }) => {
+    supabase.from('sprites').select('id, name, rarity:rarities(name), direct_from_vault, image_path').then(({ data }) => {
       if (!active || !data) return;
+      const nextNames = { ...initialNames };
       setCharacteristics((previous) => {
         const next = { ...previous };
         for (const sprite of data) {
           if (sprite.id in next) {
+            const rarityRelation = sprite.rarity as unknown as { name: string } | { name: string }[] | null;
+            const rarityName = Array.isArray(rarityRelation) ? rarityRelation[0]?.name : rarityRelation?.name;
+            nextNames[sprite.id] = sprite.name;
             next[sprite.id] = {
-              rarity: sprite.rarity,
+              rarity: rarityName ?? null,
               directFromVault: sprite.direct_from_vault,
               imagePath: sprite.image_path ?? next[sprite.id]?.imagePath ?? null,
             };
@@ -153,6 +159,7 @@ export default function Home() {
         }
         return next;
       });
+      setCatalogNames(nextNames);
     });
     return () => { active = false; };
   }, [supabase]);
@@ -304,29 +311,30 @@ export default function Home() {
     setSyncAttempt((attempt) => attempt + 1);
   }
 
-  const items = useMemo(() => catalog.filter((sprite) => {
-    const values = progress[id(sprite.code, sprite.name)];
+  const catalogView = useMemo(() => catalog.map((sprite) => ({ ...sprite, spriteId: id(sprite.code, sprite.name), name: catalogNames[id(sprite.code, sprite.name)] ?? sprite.name })), [catalogNames]);
+  const items = useMemo(() => catalogView.filter((sprite) => {
+    const values = progress[sprite.spriteId];
     const match = `${sprite.code} ${sprite.name}`.toLowerCase().includes(query.toLowerCase());
     return match && (filter === 'all'
       || (filter === 'owned' && values.owned)
       || (filter === 'missing' && !values.owned)
       || (filter === 'complete' && values.level5 && values.matchCapture && values.battleRoyaleWin));
-  }), [query, filter, progress]);
-  const owned = catalog.filter((sprite) => progress[id(sprite.code, sprite.name)].owned).length;
-  const completed = catalog.filter((sprite) => {
-    const values = progress[id(sprite.code, sprite.name)];
+  }), [catalogView, query, filter, progress]);
+  const owned = catalogView.filter((sprite) => progress[sprite.spriteId].owned).length;
+  const completed = catalogView.filter((sprite) => {
+    const values = progress[sprite.spriteId];
     return values.level5 && values.matchCapture && values.battleRoyaleWin;
   }).length;
-  const count = catalog.reduce((total, sprite) => {
-    const values = progress[id(sprite.code, sprite.name)];
+  const count = catalogView.reduce((total, sprite) => {
+    const values = progress[sprite.spriteId];
     return total + Number(values.level5) + Number(values.matchCapture) + Number(values.battleRoyaleWin);
   }, 0);
 
-  function update(code: string, name: string, field: keyof Progress, value: boolean) {
+  function update(spriteId: string, field: keyof Progress, value: boolean) {
     setHasSavedLocalProgress(true);
     setProgress((previous) => ({
       ...previous,
-      [id(code, name)]: { ...previous[id(code, name)], [field]: value },
+      [spriteId]: { ...previous[spriteId], [field]: value },
     }));
   }
 
@@ -383,17 +391,17 @@ export default function Home() {
     <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">Marque o que você possui e registre cada conquista.</p></div><button className="reset" onClick={reset}>Zerar progresso</button></section>
     <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
     <section className="list">{items.map((sprite) => {
-      const values = progress[id(sprite.code, sprite.name)];
-      const spriteId = id(sprite.code, sprite.name);
+      const values = progress[sprite.spriteId];
+      const spriteId = sprite.spriteId;
       const spriteData = characteristics[spriteId];
       const imageUrl = spriteData?.imagePath && supabase
         ? supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(spriteData.imagePath).data.publicUrl
         : null;
-      return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={id(sprite.code, sprite.name)}>
+      return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={spriteId}>
         <SpriteThumbnail src={imageUrl} alt={sprite.name} />
         <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
-        <label className="own"><input type="checkbox" checked={values.owned} onChange={(event) => update(sprite.code, sprite.name, 'owned', event.target.checked)}/><span>Tenho</span></label>
-        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" checked={values[achievement.id]} onChange={(event) => update(sprite.code, sprite.name, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
+        <label className="own"><input type="checkbox" checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
+        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
         {values.level5 && values.matchCapture && values.battleRoyaleWin && <span className="complete">✓ COMPLETO</span>}
       </article>;
     })}{items.length === 0 && <div className="empty">Nenhuma variante encontrada.</div>}</section>

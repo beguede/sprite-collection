@@ -9,15 +9,17 @@ type Sprite = {
   id: string;
   code: string;
   name: string;
-  rarity: string | null;
+  rarity_id: string | null;
   direct_from_vault: boolean;
   image_path: string | null;
 };
+type Rarity = { id: string; name: string; sort_order: number };
 
 export default function AdminPage() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [user, setUser] = useState<User | null>(null);
   const [sprites, setSprites] = useState<Sprite[]>([]);
+  const [rarities, setRarities] = useState<Rarity[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -52,14 +54,15 @@ export default function AdminPage() {
     if (!supabase || !isAdmin) return;
     let active = true;
     setLoading(true);
-    supabase.from('sprites')
-      .select('id, code, name, rarity, direct_from_vault, image_path')
-      .order('code')
-      .order('name')
-      .then(({ data, error }) => {
+    Promise.all([
+      supabase.from('sprites').select('id, code, name, rarity_id, direct_from_vault, image_path').order('code').order('name'),
+      supabase.from('rarities').select('id, name, sort_order').order('sort_order').order('name'),
+    ]).then(([spriteResult, rarityResult]) => {
         if (!active) return;
-        if (error) setLoadError(error.message);
-        else setSprites((data ?? []) as Sprite[]);
+        if (spriteResult.error) setLoadError(spriteResult.error.message);
+        else setSprites((spriteResult.data ?? []) as Sprite[]);
+        if (rarityResult.error) setLoadError(rarityResult.error.message);
+        else setRarities((rarityResult.data ?? []) as Rarity[]);
         setLoading(false);
       });
     return () => { active = false; };
@@ -81,7 +84,8 @@ export default function AdminPage() {
     setSavedId(null);
     setSaveError('');
     const { error } = await supabase.from('sprites').update({
-      rarity: sprite.rarity?.trim() || null,
+      name: sprite.name.trim(),
+      rarity_id: sprite.rarity_id || null,
       direct_from_vault: sprite.direct_from_vault,
       image_path: sprite.image_path?.trim() || null,
     }).eq('id', sprite.id);
@@ -98,8 +102,8 @@ export default function AdminPage() {
 
     <section className="admin-heading">
       <p className="eyebrow">CATÁLOGO</p>
-      <h1>Sprites e características</h1>
-      <p className="muted">Atualize raridade, Direto do Cofre e o caminho da imagem de cada variante.</p>
+    <h1>Sprites e características</h1>
+      <p className="muted">Corrija nomes, escolha a raridade e atualize as características e imagens.</p>
     </section>
 
     {!supabase ? <section className="admin-notice"><strong>Supabase não configurado</strong><p>Defina as variáveis de ambiente e publique novamente.</p></section>
@@ -112,7 +116,8 @@ export default function AdminPage() {
               {saveError && <p className="admin-error">Não foi possível salvar: {saveError}</p>}
               <section className="admin-list">{visibleSprites.map((sprite) => <article className="admin-card" key={sprite.id}>
                 <div className="admin-sprite-title"><span>{sprite.code}</span><strong>{sprite.name}</strong></div>
-                <label>Raridade<input value={sprite.rarity ?? ''} onChange={(event) => edit(sprite.id, { rarity: event.target.value || null })} placeholder="Ex.: Raro, Épico, Lendário…" /></label>
+                <label>Nome do sprite<input value={sprite.name} onChange={(event) => edit(sprite.id, { name: event.target.value })} /></label>
+                <label>Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
                 <label>Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
                 <div className="admin-save-row"><button className="auth-button" disabled={savingId === sprite.id} onClick={() => save(sprite)}>{savingId === sprite.id ? 'Salvando…' : 'Salvar alterações'}</button>{savedId === sprite.id && <span className="auth-message">Salvo</span>}</div>

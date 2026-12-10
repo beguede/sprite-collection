@@ -29,12 +29,12 @@ O progresso também pode ser sincronizado por conta quando o Supabase estiver co
 
 1. Em um banco novo, execute `supabase/schema.sql` no **SQL Editor**.
 2. Para o projeto existente que já tem as três tabelas, execute `supabase/migrations/20261207_sprite_characteristics_and_player_progress.sql` e depois `supabase/migrations/20261208_sprite_storage_paths.sql`, nesta ordem.
-3. `sprites.rarity` e `sprites.direct_from_vault` guardam características fixas do catálogo. Os valores de raridade podem ser texto como `Raro`, `Gelatinoso`, `Épico`, `Lendário` ou `Infinito`.
+3. `sprites.rarity_id` referencia `rarities`, o catálogo controlado de raridades (`Raro`, `Gelatinoso`, `Épico`, `Lendário` e `Infinito`). `sprites.direct_from_vault` guarda a característica fixa “Direto do Cofre”.
 4. `player_progress` guarda, por usuário e sprite, `owned`, `match_capture`, `battle_royale_win` e `level_5`. A migração copia os valores antigos de `phase`, `battle` e `crown` para os novos campos.
 5. RLS limita leitura e alterações de progresso ao usuário autenticado. As características dos sprites ficam públicas para leitura.
-6. Para editar características pela aplicação, execute `supabase/migrations/20261210_sprite_admin_policy.sql` depois das migrações anteriores.
+6. Para editar o catálogo pela aplicação, execute `supabase/migrations/20261210_sprite_admin_policy.sql` e depois `supabase/migrations/20261211_sprite_rarities_and_names.sql`.
 7. No Supabase Auth, marque a conta que administrará o catálogo com `app_metadata.is_admin = true`. Depois, saia e entre de novo na aplicação para renovar a sessão; o link **Admin** aparecerá no cabeçalho e abrirá `/admin`.
-8. A tela Admin atualiza raridade, `direct_from_vault` e caminho da imagem. O catálogo continua público para leitura, mas a política RLS só permite essas alterações a usuários com a claim administrativa.
+8. A tela Admin permite corrigir o nome, escolher uma raridade cadastrada, atualizar `direct_from_vault` e caminho da imagem. O ID dos sprites permanece estável ao corrigir nomes, preservando o progresso já salvo.
 
 ## Imagens no Supabase Storage
 

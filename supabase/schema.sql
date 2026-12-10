@@ -10,12 +10,27 @@ create table if not exists public.collections (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.rarities (
+  id text primary key,
+  name text not null unique,
+  sort_order integer not null default 100,
+  created_at timestamptz not null default now()
+);
+
+insert into public.rarities (id, name, sort_order) values
+  ('rare', 'Raro', 10),
+  ('gelatinous', 'Gelatinoso', 20),
+  ('epic', 'Épico', 30),
+  ('legendary', 'Lendário', 40),
+  ('infinite', 'Infinito', 50)
+on conflict (id) do update set name = excluded.name, sort_order = excluded.sort_order;
+
 create table if not exists public.sprites (
   id text primary key,
   collection_id text not null references public.collections(id) on delete restrict,
   code text not null,
   name text not null,
-  rarity text,
+  rarity_id text references public.rarities(id) on delete set null,
   direct_from_vault boolean not null default false,
   image_path text,
   created_at timestamptz not null default now(),
@@ -43,8 +58,9 @@ alter table public.sprites enable row level security;
 alter table public.player_progress enable row level security;
 
 grant select on public.collections, public.sprites to anon, authenticated;
+grant select on public.rarities to anon, authenticated;
 grant select, insert, update on public.player_progress to authenticated;
-grant update (rarity, direct_from_vault, image_path) on public.sprites to authenticated;
+grant update (name, rarity_id, direct_from_vault, image_path) on public.sprites to authenticated;
 revoke all on public.player_progress from anon;
 
 -- Catálogos são públicos para leitura; somente o proprietário do projeto
@@ -56,6 +72,10 @@ create policy "Collections are readable by everyone"
 drop policy if exists "Sprites are readable by everyone" on public.sprites;
 create policy "Sprites are readable by everyone"
   on public.sprites for select using (true);
+
+drop policy if exists "Rarities are readable by everyone" on public.rarities;
+create policy "Rarities are readable by everyone"
+  on public.rarities for select using (true);
 
 drop policy if exists "Admins can update sprite characteristics" on public.sprites;
 create policy "Admins can update sprite characteristics"
