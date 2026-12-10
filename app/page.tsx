@@ -96,9 +96,9 @@ function SpriteThumbnail({ src, alt }: { src: string | null; alt: string }) {
     className="sprite-thumbnail"
     src={src}
     alt={alt}
-    width={56}
-    height={56}
-    sizes="56px"
+    width={64}
+    height={64}
+    sizes="64px"
     unoptimized
     onError={() => setFailed(true)}
   />;
@@ -118,6 +118,7 @@ export default function Home() {
   const [pendingImport, setPendingImport] = useState<Store | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const [editingProgress, setEditingProgress] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -345,6 +346,16 @@ export default function Home() {
     }
   }
 
+  function toggleProgressEditing() {
+    if (editingProgress) {
+      setEditingProgress(false);
+      return;
+    }
+    if (confirm('Ativar a edição do progresso? As marcações dos sprites ficarão habilitadas.')) {
+      setEditingProgress(true);
+    }
+  }
+
   const syncLabel = syncState === 'loading' ? '● SINCRONIZANDO'
     : syncState === 'cloud' ? '● SINCRONIZADO NA NUVEM'
       : syncState === 'error' ? '● ERRO DE SINCRONIZAÇÃO'
@@ -388,9 +399,9 @@ export default function Home() {
 
     <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
     <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalog.length}</b><small>12 códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalog.length}</i></b><small>{Math.round(owned / catalog.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalog.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
-    <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">Marque o que você possui e registre cada conquista.</p></div><button className="reset" onClick={reset}>Zerar progresso</button></section>
+    <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">{editingProgress ? 'Modo de edição ativo. Atualize suas marcações e conclua quando terminar.' : 'Visualize sua coleção. Para alterar as marcações, entre no modo de edição.'}</p></div><div className="progress-actions"><button className="edit-progress" onClick={toggleProgressEditing}>{editingProgress ? 'Concluir edição' : 'Editar progresso'}</button><button className="reset" onClick={reset}>Zerar progresso</button></div></section>
     <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
-    <section className="list">{items.map((sprite) => {
+    <section className={`list ${editingProgress ? 'is-editing-progress' : ''}`}>{items.map((sprite) => {
       const values = progress[sprite.spriteId];
       const spriteId = sprite.spriteId;
       const spriteData = characteristics[spriteId];
@@ -400,8 +411,8 @@ export default function Home() {
       return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={spriteId}>
         <SpriteThumbnail src={imageUrl} alt={sprite.name} />
         <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
-        <label className="own"><input type="checkbox" checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
-        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
+        <label className="own"><input type="checkbox" disabled={!editingProgress} checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
+        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" disabled={!editingProgress} checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
         {values.level5 && values.matchCapture && values.battleRoyaleWin && <span className="complete">✓ COMPLETO</span>}
       </article>;
     })}{items.length === 0 && <div className="empty">Nenhuma variante encontrada.</div>}</section>
