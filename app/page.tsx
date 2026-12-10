@@ -1,26 +1,402 @@
 'use client';
+
 import { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import type { FormEvent } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { catalog } from '@/lib/catalog';
-type Progress = { owned:boolean; crown:boolean; phase:boolean; battle:boolean };
-type Store = Record<string,Progress>;
-const id=(code:string,name:string)=>`${code}-${name}`;
-const initial:Store=Object.fromEntries(catalog.map(s=>[id(s.code,s.name),{owned:s.initiallyOwned,crown:false,phase:false,battle:false}]));
-const achievements=[{id:'crown',label:'👑 Nv. 5'},{id:'phase',label:'1️⃣ Fase'},{id:'battle',label:'🏆 Battle Royale'}] as const;
-export default function Home(){
- const [progress,setProgress]=useState<Store>(initial),[ready,setReady]=useState(false),[query,setQuery]=useState(''),[filter,setFilter]=useState('all');
- useEffect(()=>{try{const saved=localStorage.getItem('sprite-collection-v1');if(saved)setProgress({...initial,...JSON.parse(saved)});}catch{}setReady(true);},[]);
- useEffect(()=>{if(ready)localStorage.setItem('sprite-collection-v1',JSON.stringify(progress));},[progress,ready]);
- const items=useMemo(()=>catalog.filter(s=>{const p=progress[id(s.code,s.name)];const match=`${s.code} ${s.name}`.toLowerCase().includes(query.toLowerCase());return match&&(filter==='all'||(filter==='owned'&&p.owned)||(filter==='missing'&&!p.owned)||(filter==='complete'&&p.crown&&p.phase&&p.battle));}),[query,filter,progress]);
- const owned=catalog.filter(s=>progress[id(s.code,s.name)].owned).length;
- const completed=catalog.filter(s=>{const p=progress[id(s.code,s.name)];return p.crown&&p.phase&&p.battle;}).length;
- const count=catalog.reduce((n,s)=>{const p=progress[id(s.code,s.name)];return n+Number(p.crown)+Number(p.phase)+Number(p.battle);},0);
- function update(code:string,name:string,field:keyof Progress,value:boolean){setProgress(prev=>({...prev,[id(code,name)]:{...prev[id(code,name)],[field]:value}}));}
- function reset(){if(confirm('Apagar todo o progresso salvo neste navegador?'))setProgress(initial);}
- return <main className="shell"><header className="topbar"><div className="brand"><div className="brandmark">✦</div><div><strong>SPRITE COLLECTION</strong><span>FORTNITE INFINITO · TEMPORADA 1</span></div></div><span className="local">● SALVO NESTE DISPOSITIVO</span></header>
- <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
- <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalog.length}</b><small>12 códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalog.length}</i></b><small>{Math.round(owned/catalog.length*100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalog.length*3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
- <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">Marque o que você possui e registre cada conquista.</p></div><button className="reset" onClick={reset}>Zerar progresso</button></section>
- <div className="toolbar"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
- <section className="list">{items.map(s=>{const p=progress[id(s.code,s.name)];return <article className={`sprite ${p.owned?'is-owned':''}`} key={id(s.code,s.name)}><div className="sprite-id">{s.code}</div><div className="sprite-name"><strong>{s.name}</strong><span>{p.owned?'VARIANTE POSSUÍDA':'AINDA NÃO POSSUÍDA'}</span></div><label className="own"><input type="checkbox" checked={p.owned} onChange={e=>update(s.code,s.name,'owned',e.target.checked)}/><span>Tenho</span></label><div className="achievements">{achievements.map(a=><label key={a.id} className={p[a.id]?'ach active':'ach'}><input type="checkbox" checked={p[a.id]} onChange={e=>update(s.code,s.name,a.id,e.target.checked)}/>{a.label}</label>)}</div>{p.crown&&p.phase&&p.battle&&<span className="complete">✓ COMPLETO</span>}</article>})}{items.length===0&&<div className="empty">Nenhuma variante encontrada.</div>}</section>
- <footer><div><strong>SPRITE COLLECTION</strong><p>Projeto comunitário independente, feito por fãs.</p></div><span>Seu progresso fica salvo neste navegador.</span></footer></main>;
+import { createSupabaseClient } from '@/lib/supabase';
+import { getSpriteImagePath, SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
+
+type Progress = { owned: boolean; matchCapture: boolean; battleRoyaleWin: boolean; level5: boolean };
+type Store = Record<string, Progress>;
+type SpriteCharacteristics = { rarity: string | null; directFromVault: boolean; imagePath: string | null };
+type AuthMode = 'login' | 'signup' | 'reset-request' | 'password-update';
+type SyncState = 'local' | 'loading' | 'cloud' | 'error' | 'import';
+
+const STORAGE_KEY = 'sprite-collection-v1';
+const id = (code: string, name: string) => `${code}-${name}`;
+const initial: Store = Object.fromEntries(catalog.map((sprite) => [
+  id(sprite.code, sprite.name),
+  { owned: sprite.initiallyOwned, matchCapture: false, battleRoyaleWin: false, level5: false },
+]));
+const achievements = [
+  { id: 'level5', label: '👑 Nv. 5' },
+  { id: 'matchCapture', label: '1️⃣ Partida' },
+  { id: 'battleRoyaleWin', label: '🏆 Vitória Battle Royale' },
+] as const;
+const initialCharacteristics: Record<string, SpriteCharacteristics> = Object.fromEntries(catalog.map((sprite) => [
+  id(sprite.code, sprite.name), {
+    rarity: null,
+    directFromVault: false,
+    imagePath: getSpriteImagePath(sprite.code, sprite.name),
+  },
+]));
+
+function normalizeProgress(value: unknown): Store {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return initial;
+  const saved = value as Record<string, Partial<Progress> & { crown?: boolean; phase?: boolean; battle?: boolean }>;
+  return Object.fromEntries(Object.entries(initial).map(([spriteId, defaults]) => {
+    const current = saved[spriteId];
+    return [spriteId, current ? {
+      owned: Boolean(current.owned),
+      matchCapture: Boolean(current.matchCapture ?? current.phase),
+      battleRoyaleWin: Boolean(current.battleRoyaleWin ?? current.battle),
+      level5: Boolean(current.level5 ?? current.crown),
+    } : defaults];
+  }));
+}
+
+function readLocalProgress(): Store | null {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? normalizeProgress(JSON.parse(saved)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toRows(userId: string, progress: Store) {
+  return catalog.map((sprite) => {
+    const values = progress[id(sprite.code, sprite.name)];
+    return {
+      user_id: userId,
+      sprite_id: id(sprite.code, sprite.name),
+      owned: values.owned,
+      match_capture: values.matchCapture,
+      battle_royale_win: values.battleRoyaleWin,
+      level_5: values.level5,
+    };
+  });
+}
+
+function fromRows(rows: Array<{ sprite_id: string; owned: boolean; match_capture: boolean; battle_royale_win: boolean; level_5: boolean }>): Store {
+  const result = { ...initial };
+  for (const row of rows) {
+    if (row.sprite_id in result) {
+      result[row.sprite_id] = {
+        owned: row.owned,
+        matchCapture: row.match_capture,
+        battleRoyaleWin: row.battle_royale_win,
+        level5: row.level_5,
+      };
+    }
+  }
+  return result;
+}
+
+function SpriteThumbnail({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+
+  if (!src || failed) return <div className="sprite-thumbnail-placeholder" aria-hidden="true">✦</div>;
+  return <Image
+    className="sprite-thumbnail"
+    src={src}
+    alt={alt}
+    width={56}
+    height={56}
+    sizes="56px"
+    unoptimized
+    onError={() => setFailed(true)}
+  />;
+}
+
+export default function Home() {
+  const supabase = useMemo(() => createSupabaseClient(), []);
+  const [progress, setProgress] = useState<Store>(initial);
+  const [characteristics, setCharacteristics] = useState(initialCharacteristics);
+  const [ready, setReady] = useState(false);
+  const [hasSavedLocalProgress, setHasSavedLocalProgress] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>('local');
+  const [cloudReady, setCloudReady] = useState(false);
+  const [syncAttempt, setSyncAttempt] = useState(0);
+  const [pendingImport, setPendingImport] = useState<Store | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    const saved = readLocalProgress();
+    setHasSavedLocalProgress(saved !== null);
+    setProgress(saved ?? initial);
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (ready) localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  }, [progress, ready]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    supabase.from('sprites').select('id, rarity, direct_from_vault, image_path').then(({ data }) => {
+      if (!active || !data) return;
+      setCharacteristics((previous) => {
+        const next = { ...previous };
+        for (const sprite of data) {
+          if (sprite.id in next) {
+            next[sprite.id] = {
+              rarity: sprite.rarity,
+              directFromVault: sprite.direct_from_vault,
+              imagePath: sprite.image_path ?? next[sprite.id]?.imagePath ?? null,
+            };
+          }
+        }
+        return next;
+      });
+    });
+    return () => { active = false; };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setUser(data.session?.user ?? null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      setUser(session?.user ?? null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthMode('password-update');
+        setAccountOpen(true);
+        setAuthMessage('Defina uma nova senha para sua conta.');
+      }
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase || !user) {
+      setCloudReady(false);
+      setPendingImport(null);
+      setSyncState('local');
+      return;
+    }
+
+    let active = true;
+    setCloudReady(false);
+    setSyncState('loading');
+    supabase.from('player_progress')
+      .select('sprite_id, owned, match_capture, battle_royale_win, level_5')
+      .eq('user_id', user.id)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setSyncState('error');
+          setAuthError(`Não foi possível carregar o progresso: ${error.message}`);
+          return;
+        }
+        if (data && data.length > 0) {
+          setProgress(fromRows(data));
+          setCloudReady(true);
+          setSyncState('cloud');
+          return;
+        }
+
+        const local = hasSavedLocalProgress ? readLocalProgress() : null;
+        if (local) {
+          setPendingImport(local);
+          setSyncState('import');
+          return;
+        }
+
+        setProgress(initial);
+        setCloudReady(true);
+        setSyncState('cloud');
+      });
+
+    return () => { active = false; };
+  }, [supabase, user, hasSavedLocalProgress, syncAttempt]);
+
+  useEffect(() => {
+    if (!supabase || !user || !cloudReady) return;
+    const timer = window.setTimeout(async () => {
+      const { error } = await supabase.from('player_progress').upsert(toRows(user.id, progress));
+      setSyncState(error ? 'error' : 'cloud');
+      setAuthError(error ? `Não foi possível salvar o progresso: ${error.message}` : '');
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [supabase, user, cloudReady, progress]);
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    setAuthBusy(true);
+    setAuthError('');
+    setAuthMessage('');
+    try {
+      if (authMode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) throw error;
+        setAuthMessage(data.session
+          ? 'Conta criada. Seu progresso será sincronizado.'
+          : 'Conta criada. Confira seu e-mail para confirmar o cadastro.');
+      } else if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        setAuthMessage('Login realizado. Carregando seu progresso…');
+      } else if (authMode === 'reset-request') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (error) throw error;
+        setAuthMessage('Se houver uma conta para esse e-mail, você receberá o link de recuperação.');
+      } else {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        setAuthMode('login');
+        setPassword('');
+        setAuthMessage('Senha atualizada.');
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Não foi possível concluir a operação.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function chooseImport(importExisting: boolean) {
+    if (!supabase || !user || !pendingImport) return;
+    setSyncState('loading');
+    const selected = importExisting ? pendingImport : initial;
+    const { error } = await supabase.from('player_progress').upsert(toRows(user.id, selected));
+    if (error) {
+      setSyncState('error');
+      setAuthError(`Não foi possível iniciar a sincronização: ${error.message}`);
+      return;
+    }
+    setProgress(selected);
+    setPendingImport(null);
+    setCloudReady(true);
+    setSyncState('cloud');
+  }
+
+  async function logout() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) setAuthError(error.message);
+    else {
+      setAccountOpen(false);
+      setAuthMessage('Você saiu da sua conta. O progresso local continua salvo neste navegador.');
+    }
+  }
+
+  function retrySync() {
+    setAuthError('');
+    setCloudReady(false);
+    setSyncAttempt((attempt) => attempt + 1);
+  }
+
+  const items = useMemo(() => catalog.filter((sprite) => {
+    const values = progress[id(sprite.code, sprite.name)];
+    const match = `${sprite.code} ${sprite.name}`.toLowerCase().includes(query.toLowerCase());
+    return match && (filter === 'all'
+      || (filter === 'owned' && values.owned)
+      || (filter === 'missing' && !values.owned)
+      || (filter === 'complete' && values.level5 && values.matchCapture && values.battleRoyaleWin));
+  }), [query, filter, progress]);
+  const owned = catalog.filter((sprite) => progress[id(sprite.code, sprite.name)].owned).length;
+  const completed = catalog.filter((sprite) => {
+    const values = progress[id(sprite.code, sprite.name)];
+    return values.level5 && values.matchCapture && values.battleRoyaleWin;
+  }).length;
+  const count = catalog.reduce((total, sprite) => {
+    const values = progress[id(sprite.code, sprite.name)];
+    return total + Number(values.level5) + Number(values.matchCapture) + Number(values.battleRoyaleWin);
+  }, 0);
+
+  function update(code: string, name: string, field: keyof Progress, value: boolean) {
+    setHasSavedLocalProgress(true);
+    setProgress((previous) => ({
+      ...previous,
+      [id(code, name)]: { ...previous[id(code, name)], [field]: value },
+    }));
+  }
+
+  function reset() {
+    if (confirm('Apagar todo o progresso salvo neste navegador?')) {
+      setHasSavedLocalProgress(true);
+      setProgress(initial);
+    }
+  }
+
+  const syncLabel = syncState === 'loading' ? '● SINCRONIZANDO'
+    : syncState === 'cloud' ? '● SINCRONIZADO NA NUVEM'
+      : syncState === 'error' ? '● ERRO DE SINCRONIZAÇÃO'
+        : syncState === 'import' ? '● MIGRAÇÃO PENDENTE'
+          : '● SALVO NESTE DISPOSITIVO';
+
+  return <main className="shell">
+    <header className="topbar">
+      <div className="brand"><div className="brandmark">✦</div><div><strong>SPRITE COLLECTION</strong><span>FORTNITE INFINITO · TEMPORADA 1</span></div></div>
+      <div className="topbar-actions"><span className={`local ${syncState === 'error' ? 'sync-error' : ''}`}>{syncLabel}</span>
+        {user?.app_metadata?.is_admin === true && <Link className="account-toggle admin-link" href="/admin">Admin</Link>}
+        <button className="account-toggle" onClick={() => setAccountOpen((open) => !open)}>
+          {user ? user.email : 'Entrar / Criar conta'}
+        </button>
+      </div>
+    </header>
+
+    {accountOpen && <section className="account-panel">
+      {!supabase ? <><strong>Conexão Supabase não configurada</strong><p>Preencha as variáveis de ambiente e reinicie o servidor.</p></>
+        : user && authMode !== 'password-update' ? <>
+          <strong>Conta conectada</strong><p>{user.email}</p>
+          {syncState === 'error' && <><p className="auth-error">{authError || 'Falha ao sincronizar.'}</p><button className="auth-button secondary" onClick={retrySync}>Tentar sincronizar novamente</button></>}
+          <button className="auth-button secondary" onClick={logout}>Sair da conta</button>
+        </> : <>
+          <strong>{authMode === 'signup' ? 'Criar conta' : authMode === 'reset-request' ? 'Recuperar senha' : authMode === 'password-update' ? 'Definir nova senha' : 'Entrar na sua conta'}</strong>
+          <form className="auth-form" onSubmit={handleAuth}>
+            {authMode !== 'password-update' && <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
+            {authMode !== 'reset-request' && <label>{authMode === 'password-update' ? 'Nova senha' : 'Senha'}<input type="password" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>}
+            <button className="auth-button" disabled={authBusy}>{authBusy ? 'Aguarde…' : authMode === 'signup' ? 'Criar conta' : authMode === 'reset-request' ? 'Enviar link de recuperação' : authMode === 'password-update' ? 'Salvar nova senha' : 'Entrar'}</button>
+          </form>
+          {authMode === 'login' && <div className="auth-links"><button onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthMessage(''); }}>Criar conta</button><button onClick={() => { setAuthMode('reset-request'); setAuthError(''); setAuthMessage(''); }}>Esqueci a senha</button></div>}
+          {(authMode === 'signup' || authMode === 'reset-request') && <button className="text-button" onClick={() => { setAuthMode('login'); setAuthError(''); setAuthMessage(''); }}>Voltar para entrar</button>}
+          {authError && <p className="auth-error">{authError}</p>}{authMessage && <p className="auth-message">{authMessage}</p>}
+        </>}
+    </section>}
+
+    {syncState === 'import' && pendingImport && <section className="migration-panel">
+      <div><strong>Encontramos progresso salvo neste navegador.</strong><p>Sua conta ainda não tem progresso na nuvem. Deseja importar esses dados para {user?.email}?</p></div>
+      <div className="migration-actions"><button className="auth-button" onClick={() => chooseImport(true)}>Importar progresso</button><button className="auth-button secondary" onClick={() => chooseImport(false)}>Começar do zero</button></div>
+    </section>}
+
+    <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
+    <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalog.length}</b><small>12 códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalog.length}</i></b><small>{Math.round(owned / catalog.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalog.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
+    <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">Marque o que você possui e registre cada conquista.</p></div><button className="reset" onClick={reset}>Zerar progresso</button></section>
+    <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
+    <section className="list">{items.map((sprite) => {
+      const values = progress[id(sprite.code, sprite.name)];
+      const spriteId = id(sprite.code, sprite.name);
+      const spriteData = characteristics[spriteId];
+      const imageUrl = spriteData?.imagePath && supabase
+        ? supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(spriteData.imagePath).data.publicUrl
+        : null;
+      return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={id(sprite.code, sprite.name)}>
+        <SpriteThumbnail src={imageUrl} alt={sprite.name} />
+        <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
+        <label className="own"><input type="checkbox" checked={values.owned} onChange={(event) => update(sprite.code, sprite.name, 'owned', event.target.checked)}/><span>Tenho</span></label>
+        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" checked={values[achievement.id]} onChange={(event) => update(sprite.code, sprite.name, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
+        {values.level5 && values.matchCapture && values.battleRoyaleWin && <span className="complete">✓ COMPLETO</span>}
+      </article>;
+    })}{items.length === 0 && <div className="empty">Nenhuma variante encontrada.</div>}</section>
+    <footer><div><strong>SPRITE COLLECTION</strong><p>Projeto comunitário independente, feito por fãs.</p></div><span>{user ? 'Seu progresso é sincronizado com sua conta.' : 'Seu progresso fica salvo neste navegador.'}</span></footer>
+  </main>;
 }
