@@ -458,10 +458,17 @@ export default function Home() {
       const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
       const spriteId = sprite.spriteId;
       const spriteData = characteristics[spriteId];
+      const spriteStatus = !values.owned
+        ? 'status-not-owned'
+        : values.level5 && values.matchCapture && values.battleRoyaleWin
+          ? 'status-complete'
+          : !values.battleRoyaleWin
+            ? 'status-missing-victory'
+            : 'status-owned-incomplete';
       const imageUrl = spriteData?.imagePath && supabase
         ? supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(spriteData.imagePath).data.publicUrl
         : null;
-      return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={spriteId}>
+      return <article className={`sprite ${spriteStatus} ${values.owned ? 'is-owned' : ''}`} key={spriteId}>
         <SpriteThumbnail src={imageUrl} alt={sprite.name} />
         <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.family && <span className="family-tag">{spriteData.family}</span>}{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
         <label className="own"><input type="checkbox" disabled={!editingProgress} checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
