@@ -369,6 +369,7 @@ export default function Home() {
     return match && (filter === 'all'
       || (filter === 'owned' && values.owned)
       || (filter === 'missing' && !values.owned)
+      || (filter === 'no-battle' && !values.battleRoyaleWin)
       || (filter === 'complete' && values.level5 && values.matchCapture && values.battleRoyaleWin));
   }), [catalogView, query, filter, progress, catalogDefaults]);
   const owned = catalogView.filter((sprite) => (progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId]).owned).length;
@@ -454,7 +455,7 @@ export default function Home() {
     <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
     <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalogView.length}</b><small>{new Set(catalogView.map((sprite) => sprite.code)).size} códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalogView.length}</i></b><small>{Math.round(owned / catalogView.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalogView.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
     <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">{editingProgress ? 'Modo de edição ativo. Atualize suas marcações e conclua quando terminar.' : 'Visualize sua coleção. Para alterar as marcações, entre no modo de edição.'}</p></div><div className="progress-actions"><button className="edit-progress" onClick={toggleProgressEditing}>{editingProgress ? 'Concluir edição' : 'Editar progresso'}</button><button className="reset" onClick={reset}>Zerar progresso</button></div></section>
-    <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
+    <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="no-battle">Sem vitória battle royale</option><option value="complete">3 conquistas completas</option></select></div>
     <section className={`list ${editingProgress ? 'is-editing-progress' : ''}`}>{items.map((sprite) => {
       const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
       const spriteId = sprite.spriteId;
