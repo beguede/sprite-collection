@@ -8,6 +8,7 @@ import type { User } from '@supabase/supabase-js';
 import { catalog } from '@/lib/catalog';
 import { createSupabaseClient } from '@/lib/supabase';
 import { getSpriteImagePath, SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
+import { normalizeSearchText } from '@/lib/search';
 
 type Progress = { owned: boolean; matchCapture: boolean; battleRoyaleWin: boolean; level5: boolean };
 type Store = Record<string, Progress>;
@@ -364,7 +365,7 @@ export default function Home() {
   const catalogDefaults = useMemo(() => createInitialProgress(catalogEntries), [catalogEntries]);
   const items = useMemo(() => catalogView.filter((sprite) => {
     const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
-    const match = `${sprite.code} ${sprite.name}`.toLowerCase().includes(query.toLowerCase());
+    const match = normalizeSearchText(`${sprite.code} ${sprite.name}`).includes(normalizeSearchText(query.trim()));
     return match && (filter === 'all'
       || (filter === 'owned' && values.owned)
       || (filter === 'missing' && !values.owned)

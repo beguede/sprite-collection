@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { createSupabaseClient } from '@/lib/supabase';
 import { SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
+import { normalizeSearchText } from '@/lib/search';
 
 type Sprite = {
   id: string;
@@ -84,7 +85,7 @@ export default function AdminPage() {
   }, [supabase, isAdmin]);
 
   const visibleSprites = sprites.filter((sprite) =>
-    `${sprite.code} ${sprite.name}`.toLowerCase().includes(query.trim().toLowerCase()),
+    normalizeSearchText(`${sprite.code} ${sprite.name}`).includes(normalizeSearchText(query.trim())),
   );
 
   function edit(id: string, patch: Partial<Sprite>) {
