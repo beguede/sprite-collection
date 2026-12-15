@@ -11,14 +11,26 @@ import { getSpriteImagePath, SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
 
 type Progress = { owned: boolean; matchCapture: boolean; battleRoyaleWin: boolean; level5: boolean };
 type Store = Record<string, Progress>;
-type SpriteCharacteristics = { rarity: string | null; directFromVault: boolean; imagePath: string | null };
+type CatalogEntry = { spriteId: string; code: string; name: string; initiallyOwned: boolean };
+type SpriteCharacteristics = { rarity: string | null; family: string | null; directFromVault: boolean; imagePath: string | null };
 type AuthMode = 'login' | 'signup' | 'reset-request' | 'password-update';
 type SyncState = 'local' | 'loading' | 'cloud' | 'error' | 'import';
 
 const STORAGE_KEY = 'sprite-collection-v1';
 const id = (code: string, name: string) => `${code}-${name}`;
-const initial: Store = Object.fromEntries(catalog.map((sprite) => [
-  id(sprite.code, sprite.name),
+const familyByCode: Record<string, string> = {
+  '001': 'Elemental da Água',
+  '011': 'Elemental do Ponto Zero',
+  '014': 'Elemental do Aura',
+  '017': 'Elemental de Ar',
+  '018': 'Elemental dos Sete',
+};
+const fallbackCatalog: CatalogEntry[] = catalog.map((sprite) => ({
+  ...sprite,
+  spriteId: id(sprite.code, sprite.name),
+}));
+const initial: Store = Object.fromEntries(fallbackCatalog.map((sprite) => [
+  sprite.spriteId,
   { owned: sprite.initiallyOwned, matchCapture: false, battleRoyaleWin: false, level5: false },
 ]));
 const achievements = [
@@ -26,44 +38,54 @@ const achievements = [
   { id: 'matchCapture', label: '1️⃣ Partida' },
   { id: 'battleRoyaleWin', label: '🏆 Vitória Battle Royale' },
 ] as const;
-const initialCharacteristics: Record<string, SpriteCharacteristics> = Object.fromEntries(catalog.map((sprite) => [
-  id(sprite.code, sprite.name), {
+const initialCharacteristics: Record<string, SpriteCharacteristics> = Object.fromEntries(fallbackCatalog.map((sprite) => [
+  sprite.spriteId, {
     rarity: null,
+    family: familyByCode[sprite.code] ?? null,
     directFromVault: false,
     imagePath: getSpriteImagePath(sprite.code, sprite.name),
   },
 ]));
-const initialNames: Record<string, string> = Object.fromEntries(catalog.map((sprite) => [id(sprite.code, sprite.name), sprite.name]));
+function createInitialProgress(sprites: CatalogEntry[]): Store {
+  return Object.fromEntries(sprites.map((sprite) => [sprite.spriteId, {
+    owned: sprite.initiallyOwned,
+    matchCapture: false,
+    battleRoyaleWin: false,
+    level5: false,
+  }]));
+}
 
-function normalizeProgress(value: unknown): Store {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return initial;
+function normalizeProgress(value: unknown, defaults: Store = initial): Store {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults;
   const saved = value as Record<string, Partial<Progress> & { crown?: boolean; phase?: boolean; battle?: boolean }>;
-  return Object.fromEntries(Object.entries(initial).map(([spriteId, defaults]) => {
-    const current = saved[spriteId];
-    return [spriteId, current ? {
+  const normalized: Store = { ...defaults };
+  for (const [spriteId, current] of Object.entries(saved)) {
+    const fallback = defaults[spriteId] ?? { owned: false, matchCapture: false, battleRoyaleWin: false, level5: false };
+    normalized[spriteId] = current ? {
       owned: Boolean(current.owned),
       matchCapture: Boolean(current.matchCapture ?? current.phase),
       battleRoyaleWin: Boolean(current.battleRoyaleWin ?? current.battle),
       level5: Boolean(current.level5 ?? current.crown),
-    } : defaults];
-  }));
+    } : fallback;
+  }
+  return normalized;
 }
 
-function readLocalProgress(): Store | null {
+function readLocalProgress(defaults: Store = initial): Store | null {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? normalizeProgress(JSON.parse(saved)) : null;
+    return saved ? normalizeProgress(JSON.parse(saved), defaults) : null;
   } catch {
     return null;
   }
 }
 
-function toRows(userId: string, progress: Store) {
-  return catalog.map((sprite) => {
-    const values = progress[id(sprite.code, sprite.name)];
+function toRows(userId: string, progress: Store, sprites: CatalogEntry[]) {
+  return sprites.map((sprite) => {
+    const values = progress[sprite.spriteId] ?? createInitialProgress([sprite])[sprite.spriteId];
     return {
       user_id: userId,
-      sprite_id: id(sprite.code, sprite.name),
+      sprite_id: sprite.spriteId,
       owned: values.owned,
       match_capture: values.matchCapture,
       battle_royale_win: values.battleRoyaleWin,
@@ -72,8 +94,8 @@ function toRows(userId: string, progress: Store) {
   });
 }
 
-function fromRows(rows: Array<{ sprite_id: string; owned: boolean; match_capture: boolean; battle_royale_win: boolean; level_5: boolean }>): Store {
-  const result = { ...initial };
+function fromRows(rows: Array<{ sprite_id: string; owned: boolean; match_capture: boolean; battle_royale_win: boolean; level_5: boolean }>, sprites: CatalogEntry[]): Store {
+  const result = createInitialProgress(sprites);
   for (const row of rows) {
     if (row.sprite_id in result) {
       result[row.sprite_id] = {
@@ -108,7 +130,8 @@ export default function Home() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [progress, setProgress] = useState<Store>(initial);
   const [characteristics, setCharacteristics] = useState(initialCharacteristics);
-  const [catalogNames, setCatalogNames] = useState(initialNames);
+  const [catalogEntries, setCatalogEntries] = useState<CatalogEntry[]>(fallbackCatalog);
+  const [catalogLoaded, setCatalogLoaded] = useState(!supabase);
   const [ready, setReady] = useState(false);
   const [hasSavedLocalProgress, setHasSavedLocalProgress] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -139,29 +162,53 @@ export default function Home() {
   }, [progress, ready]);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setCatalogLoaded(true);
+      return;
+    }
     let active = true;
-    supabase.from('sprites').select('id, name, rarity:rarities(name), direct_from_vault, image_path').then(({ data }) => {
-      if (!active || !data) return;
-      const nextNames = { ...initialNames };
-      setCharacteristics((previous) => {
-        const next = { ...previous };
-        for (const sprite of data) {
-          if (sprite.id in next) {
-            const rarityRelation = sprite.rarity as unknown as { name: string } | { name: string }[] | null;
-            const rarityName = Array.isArray(rarityRelation) ? rarityRelation[0]?.name : rarityRelation?.name;
-            nextNames[sprite.id] = sprite.name;
-            next[sprite.id] = {
-              rarity: rarityName ?? null,
-              directFromVault: sprite.direct_from_vault,
-              imagePath: sprite.image_path ?? next[sprite.id]?.imagePath ?? null,
-            };
-          }
+    supabase.from('sprites')
+      .select('id, code, name, rarity:rarities(name), family:sprite_families(name), direct_from_vault, image_path')
+      .order('code').order('name')
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error || !data || data.length === 0) {
+          setCatalogLoaded(true);
+          return;
         }
-        return next;
+
+        const originalProgress = new Map(fallbackCatalog.map((sprite) => [sprite.spriteId, sprite.initiallyOwned]));
+        const nextCatalog: CatalogEntry[] = data.map((sprite) => ({
+          spriteId: sprite.id,
+          code: sprite.code,
+          name: sprite.name,
+          initiallyOwned: originalProgress.get(sprite.id) ?? false,
+        }));
+        const nextCharacteristics: Record<string, SpriteCharacteristics> = {};
+        for (const sprite of data) {
+          const rarityRelation = sprite.rarity as unknown as { name: string } | { name: string }[] | null;
+          const rarityName = Array.isArray(rarityRelation) ? rarityRelation[0]?.name : rarityRelation?.name;
+          const familyRelation = sprite.family as unknown as { name: string } | { name: string }[] | null;
+          const familyName = Array.isArray(familyRelation) ? familyRelation[0]?.name : familyRelation?.name;
+          nextCharacteristics[sprite.id] = {
+            rarity: rarityName ?? null,
+            family: familyName ?? familyByCode[sprite.code] ?? null,
+            directFromVault: sprite.direct_from_vault,
+            imagePath: sprite.image_path ?? getSpriteImagePath(sprite.code, sprite.name),
+          };
+        }
+
+        setCatalogEntries(nextCatalog);
+        setCharacteristics(nextCharacteristics);
+        setProgress((previous) => {
+          const defaults = createInitialProgress(nextCatalog);
+          return Object.fromEntries(nextCatalog.map((sprite) => [sprite.spriteId, previous[sprite.spriteId] ?? defaults[sprite.spriteId]]));
+        });
+        setCatalogLoaded(true);
+      })
+      .then(undefined, () => {
+        if (active) setCatalogLoaded(true);
       });
-      setCatalogNames(nextNames);
-    });
     return () => { active = false; };
   }, [supabase]);
 
@@ -193,6 +240,7 @@ export default function Home() {
       setSyncState('local');
       return;
     }
+    if (!catalogLoaded) return;
 
     let active = true;
     setCloudReady(false);
@@ -208,36 +256,36 @@ export default function Home() {
           return;
         }
         if (data && data.length > 0) {
-          setProgress(fromRows(data));
+          setProgress(fromRows(data, catalogEntries));
           setCloudReady(true);
           setSyncState('cloud');
           return;
         }
 
-        const local = hasSavedLocalProgress ? readLocalProgress() : null;
+        const local = hasSavedLocalProgress ? readLocalProgress(createInitialProgress(catalogEntries)) : null;
         if (local) {
           setPendingImport(local);
           setSyncState('import');
           return;
         }
 
-        setProgress(initial);
+        setProgress(createInitialProgress(catalogEntries));
         setCloudReady(true);
         setSyncState('cloud');
       });
 
     return () => { active = false; };
-  }, [supabase, user, hasSavedLocalProgress, syncAttempt]);
+  }, [supabase, user, hasSavedLocalProgress, syncAttempt, catalogLoaded, catalogEntries]);
 
   useEffect(() => {
     if (!supabase || !user || !cloudReady) return;
     const timer = window.setTimeout(async () => {
-      const { error } = await supabase.from('player_progress').upsert(toRows(user.id, progress));
+      const { error } = await supabase.from('player_progress').upsert(toRows(user.id, progress, catalogEntries));
       setSyncState(error ? 'error' : 'cloud');
       setAuthError(error ? `Não foi possível salvar o progresso: ${error.message}` : '');
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [supabase, user, cloudReady, progress]);
+  }, [supabase, user, cloudReady, progress, catalogEntries]);
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -283,8 +331,8 @@ export default function Home() {
   async function chooseImport(importExisting: boolean) {
     if (!supabase || !user || !pendingImport) return;
     setSyncState('loading');
-    const selected = importExisting ? pendingImport : initial;
-    const { error } = await supabase.from('player_progress').upsert(toRows(user.id, selected));
+    const selected = importExisting ? pendingImport : createInitialProgress(catalogEntries);
+    const { error } = await supabase.from('player_progress').upsert(toRows(user.id, selected, catalogEntries));
     if (error) {
       setSyncState('error');
       setAuthError(`Não foi possível iniciar a sincronização: ${error.message}`);
@@ -312,22 +360,23 @@ export default function Home() {
     setSyncAttempt((attempt) => attempt + 1);
   }
 
-  const catalogView = useMemo(() => catalog.map((sprite) => ({ ...sprite, spriteId: id(sprite.code, sprite.name), name: catalogNames[id(sprite.code, sprite.name)] ?? sprite.name })), [catalogNames]);
+  const catalogView = catalogEntries;
+  const catalogDefaults = useMemo(() => createInitialProgress(catalogEntries), [catalogEntries]);
   const items = useMemo(() => catalogView.filter((sprite) => {
-    const values = progress[sprite.spriteId];
+    const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
     const match = `${sprite.code} ${sprite.name}`.toLowerCase().includes(query.toLowerCase());
     return match && (filter === 'all'
       || (filter === 'owned' && values.owned)
       || (filter === 'missing' && !values.owned)
       || (filter === 'complete' && values.level5 && values.matchCapture && values.battleRoyaleWin));
-  }), [catalogView, query, filter, progress]);
-  const owned = catalogView.filter((sprite) => progress[sprite.spriteId].owned).length;
+  }), [catalogView, query, filter, progress, catalogDefaults]);
+  const owned = catalogView.filter((sprite) => (progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId]).owned).length;
   const completed = catalogView.filter((sprite) => {
-    const values = progress[sprite.spriteId];
+    const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
     return values.level5 && values.matchCapture && values.battleRoyaleWin;
   }).length;
   const count = catalogView.reduce((total, sprite) => {
-    const values = progress[sprite.spriteId];
+    const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
     return total + Number(values.level5) + Number(values.matchCapture) + Number(values.battleRoyaleWin);
   }, 0);
 
@@ -335,14 +384,14 @@ export default function Home() {
     setHasSavedLocalProgress(true);
     setProgress((previous) => ({
       ...previous,
-      [spriteId]: { ...previous[spriteId], [field]: value },
+      [spriteId]: { ...(previous[spriteId] ?? { owned: false, matchCapture: false, battleRoyaleWin: false, level5: false }), [field]: value },
     }));
   }
 
   function reset() {
     if (confirm('Apagar todo o progresso salvo neste navegador?')) {
       setHasSavedLocalProgress(true);
-      setProgress(initial);
+      setProgress(createInitialProgress(catalogEntries));
     }
   }
 
@@ -402,11 +451,11 @@ export default function Home() {
     </section>}
 
     <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
-    <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalog.length}</b><small>12 códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalog.length}</i></b><small>{Math.round(owned / catalog.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalog.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
+    <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalogView.length}</b><small>{new Set(catalogView.map((sprite) => sprite.code)).size} códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalogView.length}</i></b><small>{Math.round(owned / catalogView.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalogView.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
     <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">{editingProgress ? 'Modo de edição ativo. Atualize suas marcações e conclua quando terminar.' : 'Visualize sua coleção. Para alterar as marcações, entre no modo de edição.'}</p></div><div className="progress-actions"><button className="edit-progress" onClick={toggleProgressEditing}>{editingProgress ? 'Concluir edição' : 'Editar progresso'}</button><button className="reset" onClick={reset}>Zerar progresso</button></div></section>
     <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="complete">3 conquistas completas</option></select></div>
     <section className={`list ${editingProgress ? 'is-editing-progress' : ''}`}>{items.map((sprite) => {
-      const values = progress[sprite.spriteId];
+      const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
       const spriteId = sprite.spriteId;
       const spriteData = characteristics[spriteId];
       const imageUrl = spriteData?.imagePath && supabase
@@ -414,7 +463,7 @@ export default function Home() {
         : null;
       return <article className={`sprite ${values.owned ? 'is-owned' : ''}`} key={spriteId}>
         <SpriteThumbnail src={imageUrl} alt={sprite.name} />
-        <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
+        <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.family && <span className="family-tag">{spriteData.family}</span>}{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
         <label className="own"><input type="checkbox" disabled={!editingProgress} checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
         <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" disabled={!editingProgress} checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
         {values.level5 && values.matchCapture && values.battleRoyaleWin && <span className="complete">✓ COMPLETO</span>}

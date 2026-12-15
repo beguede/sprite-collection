@@ -1,25 +1,37 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { createSupabaseClient } from '@/lib/supabase';
+import { SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
 
 type Sprite = {
   id: string;
   code: string;
   name: string;
+  family_id: string | null;
   rarity_id: string | null;
   direct_from_vault: boolean;
   image_path: string | null;
 };
 type Rarity = { id: string; name: string; sort_order: number };
+type Family = { id: string; name: string };
+
+function AdminImagePreview({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (failed) return null;
+  return <Image className="admin-sprite-image" src={src} alt={alt} width={72} height={72} unoptimized onError={() => setFailed(true)} />;
+}
 
 export default function AdminPage() {
   const supabase = useMemo(() => createSupabaseClient(), []);
   const [user, setUser] = useState<User | null>(null);
   const [sprites, setSprites] = useState<Sprite[]>([]);
   const [rarities, setRarities] = useState<Rarity[]>([]);
+  const [families, setFamilies] = useState<Family[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -55,14 +67,17 @@ export default function AdminPage() {
     let active = true;
     setLoading(true);
     Promise.all([
-      supabase.from('sprites').select('id, code, name, rarity_id, direct_from_vault, image_path').order('code').order('name'),
+      supabase.from('sprites').select('id, code, name, family_id, rarity_id, direct_from_vault, image_path').order('code').order('name'),
       supabase.from('rarities').select('id, name, sort_order').order('sort_order').order('name'),
-    ]).then(([spriteResult, rarityResult]) => {
+      supabase.from('sprite_families').select('id, name').order('name'),
+    ]).then(([spriteResult, rarityResult, familyResult]) => {
         if (!active) return;
         if (spriteResult.error) setLoadError(spriteResult.error.message);
         else setSprites((spriteResult.data ?? []) as Sprite[]);
         if (rarityResult.error) setLoadError(rarityResult.error.message);
         else setRarities((rarityResult.data ?? []) as Rarity[]);
+        if (familyResult.error) setLoadError(familyResult.error.message);
+        else setFamilies((familyResult.data ?? []) as Family[]);
         setLoading(false);
       });
     return () => { active = false; };
@@ -85,6 +100,7 @@ export default function AdminPage() {
     setSaveError('');
     const { error } = await supabase.from('sprites').update({
       name: sprite.name.trim(),
+      family_id: sprite.family_id || null,
       rarity_id: sprite.rarity_id || null,
       direct_from_vault: sprite.direct_from_vault,
       image_path: sprite.image_path?.trim() || null,
@@ -115,8 +131,12 @@ export default function AdminPage() {
               {loadError && <p className="admin-error">Não foi possível carregar o catálogo: {loadError}</p>}
               {saveError && <p className="admin-error">Não foi possível salvar: {saveError}</p>}
               <section className="admin-list">{visibleSprites.map((sprite) => <article className="admin-card" key={sprite.id}>
-                <div className="admin-sprite-title"><span>{sprite.code}</span><strong>{sprite.name}</strong></div>
+                <div className="admin-sprite-title">
+                  {sprite.image_path && supabase && <AdminImagePreview src={supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(sprite.image_path).data.publicUrl} alt={sprite.name} />}
+                  <div><span>{sprite.code}</span><strong>{sprite.name}</strong></div>
+                </div>
                 <label>Nome do sprite<input value={sprite.name} onChange={(event) => edit(sprite.id, { name: event.target.value })} /></label>
+                <label>Família<select value={sprite.family_id ?? ''} onChange={(event) => edit(sprite.id, { family_id: event.target.value || null })}><option value="">Sem família</option>{families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}</select></label>
                 <label>Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
                 <label>Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
