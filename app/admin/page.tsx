@@ -7,6 +7,7 @@ import type { User } from '@supabase/supabase-js';
 import { createSupabaseClient } from '@/lib/supabase';
 import { SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
 import { normalizeSearchText } from '@/lib/search';
+import { getDefaultSpriteName } from '@/lib/catalog';
 
 type Sprite = {
   id: string;
@@ -34,6 +35,7 @@ export default function AdminPage() {
   const [rarities, setRarities] = useState<Rarity[]>([]);
   const [families, setFamilies] = useState<Family[]>([]);
   const [query, setQuery] = useState('');
+  const [groupByCode, setGroupByCode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -87,6 +89,12 @@ export default function AdminPage() {
   const visibleSprites = sprites.filter((sprite) =>
     normalizeSearchText(`${sprite.code} ${sprite.name}`).includes(normalizeSearchText(query.trim())),
   );
+  const spriteGroups = useMemo(() => {
+    if (!groupByCode) return [];
+    const groups = new Map<string, Sprite[]>();
+    for (const sprite of visibleSprites) groups.set(sprite.code, [...(groups.get(sprite.code) ?? []), sprite]);
+    return [...groups.entries()];
+  }, [visibleSprites, groupByCode]);
 
   function edit(id: string, patch: Partial<Sprite>) {
     setSprites((previous) => previous.map((sprite) => sprite.id === id ? { ...sprite, ...patch } : sprite));
@@ -128,10 +136,15 @@ export default function AdminPage() {
         : !user ? <section className="admin-notice"><strong>Entre com uma conta administradora</strong><p><Link href="/">Acesse a coleção</Link> e entre na conta autorizada para editar o catálogo.</p></section>
           : !isAdmin ? <section className="admin-notice"><strong>Acesso restrito</strong><p>Esta conta ainda não tem permissão para administrar o catálogo.</p></section>
             : <>
-              <div className="admin-toolbar"><input aria-label="Buscar sprite" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome…"/><span>{visibleSprites.length} sprites</span></div>
+              <div className="admin-toolbar"><input aria-label="Buscar sprite" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome…"/><label className="group-toggle"><input type="checkbox" checked={groupByCode} onChange={(event) => setGroupByCode(event.target.checked)} />Agrupar por código</label><span>{visibleSprites.length} sprites</span></div>
               {loadError && <p className="admin-error">Não foi possível carregar o catálogo: {loadError}</p>}
               {saveError && <p className="admin-error">Não foi possível salvar: {saveError}</p>}
-              <section className="admin-list">{visibleSprites.map((sprite) => <article className="admin-card" key={sprite.id}>
+              <section className="admin-list">{groupByCode ? spriteGroups.map(([code, group]) => <div className="admin-code-group" key={code}><h2><span>{code}</span><strong>{getDefaultSpriteName(code) ?? group[0]?.name}</strong><small>{group.length} {group.length === 1 ? 'variante' : 'variantes'}</small></h2><div className="admin-group-items">{group.map((sprite) => renderAdminCard(sprite))}</div></div>) : visibleSprites.map((sprite) => renderAdminCard(sprite))}</section>
+            </>}
+  </main>;
+
+  function renderAdminCard(sprite: Sprite) {
+    return <article className="admin-card" key={sprite.id}>
                 <div className="admin-sprite-title">
                   {sprite.image_path && supabase && <AdminImagePreview src={supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(sprite.image_path).data.publicUrl} alt={sprite.name} />}
                   <div><span>{sprite.code}</span><strong>{sprite.name}</strong></div>
@@ -142,7 +155,6 @@ export default function AdminPage() {
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
                 <label>Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
                 <div className="admin-save-row"><button className="auth-button" disabled={savingId === sprite.id} onClick={() => save(sprite)}>{savingId === sprite.id ? 'Salvando…' : 'Salvar alterações'}</button>{savedId === sprite.id && <span className="auth-message">Salvo</span>}</div>
-              </article>)}</section>
-            </>}
-  </main>;
+              </article>;
+  }
 }

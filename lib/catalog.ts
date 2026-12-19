@@ -9,3 +9,7 @@ export const catalog: Sprite[] = [
 {code:'017',name:'Elemental de Ar',initiallyOwned:false},{code:'017',name:'Elemental de Ar Dourado',initiallyOwned:false},{code:'017',name:'Elemental de Ar Gelatinoso',initiallyOwned:false},{code:'017',name:'Elemental de Ar Galáctico',initiallyOwned:false},{code:'017',name:'Elemental de Ar Metalizado',initiallyOwned:false},
 {code:'018',name:'Elemental dos Sete',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Dourado',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Gelatinoso',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Galáctico',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Metalizado',initiallyOwned:false}
 ];
+
+export function getDefaultSpriteName(code: string): string | undefined {
+  return catalog.find((sprite) => sprite.code === code)?.name;
+}
