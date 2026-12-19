@@ -139,7 +139,7 @@ export default function AdminPage() {
               <div className="admin-toolbar"><input aria-label="Buscar sprite" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome…"/><label className="group-toggle"><input type="checkbox" checked={groupByCode} onChange={(event) => setGroupByCode(event.target.checked)} />Agrupar por código</label><span>{visibleSprites.length} sprites</span></div>
               {loadError && <p className="admin-error">Não foi possível carregar o catálogo: {loadError}</p>}
               {saveError && <p className="admin-error">Não foi possível salvar: {saveError}</p>}
-              <section className="admin-list">{groupByCode ? spriteGroups.map(([code, group]) => <div className="admin-code-group" key={code}><h2><span>{code}</span><strong>{getDefaultSpriteName(code) ?? group[0]?.name}</strong><small>{group.length} {group.length === 1 ? 'variante' : 'variantes'}</small></h2><div className="admin-group-items">{group.map((sprite) => renderAdminCard(sprite))}</div></div>) : visibleSprites.map((sprite) => renderAdminCard(sprite))}</section>
+              <section className={`admin-list ${groupByCode ? 'is-grouped' : ''}`}>{groupByCode ? spriteGroups.map(([code, group]) => <div className="admin-code-group" key={code}><h2><span>{code}</span><strong>{getDefaultSpriteName(code) ?? group[0]?.name}</strong><small>{group.length} {group.length === 1 ? 'variante' : 'variantes'}</small></h2><div className="admin-group-items">{group.map((sprite) => renderAdminCard(sprite))}</div></div>) : visibleSprites.map((sprite) => renderAdminCard(sprite))}</section>
             </>}
   </main>;
 
@@ -149,11 +149,11 @@ export default function AdminPage() {
                   {sprite.image_path && supabase && <AdminImagePreview src={supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(sprite.image_path).data.publicUrl} alt={sprite.name} />}
                   <div><span>{sprite.code}</span><strong>{sprite.name}</strong></div>
                 </div>
-                <label>Nome do sprite<input value={sprite.name} onChange={(event) => edit(sprite.id, { name: event.target.value })} /></label>
-                <label>Família<select value={sprite.family_id ?? ''} onChange={(event) => edit(sprite.id, { family_id: event.target.value || null })}><option value="">Sem família</option>{families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}</select></label>
-                <label>Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
+                <label className="admin-name-field">Nome do sprite<input value={sprite.name} onChange={(event) => edit(sprite.id, { name: event.target.value })} /></label>
+                <label className="admin-family-field">Família<select value={sprite.family_id ?? ''} onChange={(event) => edit(sprite.id, { family_id: event.target.value || null })}><option value="">Sem família</option>{families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}</select></label>
+                <label className="admin-rarity-field">Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
-                <label>Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
+                <label className="admin-image-path-field">Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
                 <div className="admin-save-row"><button className="auth-button" disabled={savingId === sprite.id} onClick={() => save(sprite)}>{savingId === sprite.id ? 'Salvando…' : 'Salvar alterações'}</button>{savedId === sprite.id && <span className="auth-message">Salvo</span>}</div>
               </article>;
   }
