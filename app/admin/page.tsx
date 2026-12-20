@@ -16,6 +16,9 @@ type Sprite = {
   family_id: string | null;
   rarity_id: string | null;
   direct_from_vault: boolean;
+  has_battle_royale_win: boolean;
+  has_match_capture: boolean;
+  has_level_5: boolean;
   image_path: string | null;
 };
 type Rarity = { id: string; name: string; sort_order: number };
@@ -70,7 +73,7 @@ export default function AdminPage() {
     let active = true;
     setLoading(true);
     Promise.all([
-      supabase.from('sprites').select('id, code, name, family_id, rarity_id, direct_from_vault, image_path').order('code').order('name'),
+      supabase.from('sprites').select('id, code, name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path').order('code').order('name'),
       supabase.from('rarities').select('id, name, sort_order').order('sort_order').order('name'),
       supabase.from('sprite_families').select('id, name').order('name'),
     ]).then(([spriteResult, rarityResult, familyResult]) => {
@@ -112,6 +115,9 @@ export default function AdminPage() {
       family_id: sprite.family_id || null,
       rarity_id: sprite.rarity_id || null,
       direct_from_vault: sprite.direct_from_vault,
+      has_battle_royale_win: sprite.has_battle_royale_win,
+      has_match_capture: sprite.has_match_capture,
+      has_level_5: sprite.has_level_5,
       image_path: sprite.image_path?.trim() || null,
     }).eq('id', sprite.id);
     if (error) setSaveError(`${sprite.name}: ${error.message}`);
@@ -144,6 +150,11 @@ export default function AdminPage() {
   </main>;
 
   function renderAdminCard(sprite: Sprite) {
+    function applyAchievementTemplate(template: string) {
+      edit(sprite.id, template === 'direct-from-vault'
+        ? { has_battle_royale_win: true, has_match_capture: false, has_level_5: true }
+        : { has_battle_royale_win: true, has_match_capture: true, has_level_5: true });
+    }
     return <article className="admin-card" key={sprite.id}>
                 <div className="admin-sprite-title">
                   {sprite.image_path && supabase && <AdminImagePreview src={supabase.storage.from(SPRITE_IMAGE_BUCKET).getPublicUrl(sprite.image_path).data.publicUrl} alt={sprite.name} />}
@@ -154,6 +165,14 @@ export default function AdminPage() {
                 <label className="admin-rarity-field">Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
                 <label className="admin-image-path-field">Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
+                <div className="admin-achievement-config">
+                  <div className="admin-achievement-heading"><strong>Conquistas aplicáveis</strong><select aria-label={`Aplicar modelo de conquistas para ${sprite.name}`} value="" onChange={(event) => { if (event.target.value) applyAchievementTemplate(event.target.value); }}><option value="">Aplicar modelo…</option><option value="normal">Normal · todas as conquistas</option><option value="direct-from-vault">Direto do Cofre · sem Conquista na Partida</option></select></div>
+                  <div className="admin-achievement-options">
+                    <label><input type="checkbox" checked={sprite.has_battle_royale_win} onChange={(event) => edit(sprite.id, { has_battle_royale_win: event.target.checked })} />Vitória Royale</label>
+                    <label><input type="checkbox" checked={sprite.has_match_capture} onChange={(event) => edit(sprite.id, { has_match_capture: event.target.checked })} />Conquista na Partida</label>
+                    <label><input type="checkbox" checked={sprite.has_level_5} onChange={(event) => edit(sprite.id, { has_level_5: event.target.checked })} />Nível 5</label>
+                  </div>
+                </div>
                 <div className="admin-save-row"><button className="auth-button" disabled={savingId === sprite.id} onClick={() => save(sprite)}>{savingId === sprite.id ? 'Salvando…' : 'Salvar alterações'}</button>{savedId === sprite.id && <span className="auth-message">Salvo</span>}</div>
               </article>;
   }

@@ -11,9 +11,11 @@ import { getSpriteImagePath, SPRITE_IMAGE_BUCKET } from '@/lib/sprite-images';
 import { normalizeSearchText } from '@/lib/search';
 
 type Progress = { owned: boolean; matchCapture: boolean; battleRoyaleWin: boolean; level5: boolean };
+type AchievementId = 'level5' | 'matchCapture' | 'battleRoyaleWin';
+type AchievementAvailability = Record<AchievementId, boolean>;
 type Store = Record<string, Progress>;
 type CatalogEntry = { spriteId: string; code: string; name: string; initiallyOwned: boolean };
-type SpriteCharacteristics = { rarity: string | null; family: string | null; directFromVault: boolean; imagePath: string | null };
+type SpriteCharacteristics = { rarity: string | null; family: string | null; directFromVault: boolean; imagePath: string | null; achievements: AchievementAvailability };
 type AuthMode = 'login' | 'signup' | 'reset-request' | 'password-update';
 type SyncState = 'local' | 'loading' | 'cloud' | 'error' | 'import';
 
@@ -39,12 +41,14 @@ const achievements = [
   { id: 'matchCapture', label: '1️⃣ Partida' },
   { id: 'battleRoyaleWin', label: 'Vitória Royale' },
 ] as const;
+const allAchievements: AchievementAvailability = { level5: true, matchCapture: true, battleRoyaleWin: true };
 const initialCharacteristics: Record<string, SpriteCharacteristics> = Object.fromEntries(fallbackCatalog.map((sprite) => [
   sprite.spriteId, {
     rarity: null,
     family: familyByCode[sprite.code] ?? null,
     directFromVault: false,
     imagePath: getSpriteImagePath(sprite.code, sprite.name),
+    achievements: allAchievements,
   },
 ]));
 function createInitialProgress(sprites: CatalogEntry[]): Store {
@@ -170,7 +174,7 @@ export default function Home() {
     }
     let active = true;
     supabase.from('sprites')
-      .select('id, code, name, rarity:rarities(name), family:sprite_families(name), direct_from_vault, image_path')
+      .select('id, code, name, rarity:rarities(name), family:sprite_families(name), direct_from_vault, image_path, has_battle_royale_win, has_match_capture, has_level_5')
       .order('code').order('name')
       .then(({ data, error }) => {
         if (!active) return;
@@ -197,6 +201,11 @@ export default function Home() {
             family: familyName ?? familyByCode[sprite.code] ?? null,
             directFromVault: sprite.direct_from_vault,
             imagePath: sprite.image_path ?? getSpriteImagePath(sprite.code, sprite.name),
+            achievements: {
+              battleRoyaleWin: sprite.has_battle_royale_win,
+              matchCapture: sprite.has_match_capture,
+              level5: sprite.has_level_5,
+            },
           };
         }
 
@@ -370,17 +379,21 @@ export default function Home() {
     return match && (filter === 'all'
       || (filter === 'owned' && values.owned)
       || (filter === 'missing' && !values.owned)
-      || (filter === 'no-battle' && !values.battleRoyaleWin)
-      || (filter === 'complete' && values.level5 && values.matchCapture && values.battleRoyaleWin));
-  }), [catalogView, query, filter, progress, catalogDefaults]);
+      || (filter === 'no-battle' && characteristics[sprite.spriteId]?.achievements.battleRoyaleWin !== false && !values.battleRoyaleWin)
+      || (filter === 'complete' && achievements.some((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true)
+        && achievements.filter((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true).every((achievement) => values[achievement.id])));
+  }), [catalogView, query, filter, progress, catalogDefaults, characteristics]);
   const owned = catalogView.filter((sprite) => (progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId]).owned).length;
   const completed = catalogView.filter((sprite) => {
     const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
-    return values.level5 && values.matchCapture && values.battleRoyaleWin;
+    const applicable = achievements.filter((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true);
+    return applicable.length > 0 && applicable.every((achievement) => values[achievement.id]);
   }).length;
+  const availableAchievementCount = catalogView.reduce((total, sprite) => total + achievements.filter((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true).length, 0);
   const count = catalogView.reduce((total, sprite) => {
     const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
-    return total + Number(values.level5) + Number(values.matchCapture) + Number(values.battleRoyaleWin);
+    return total + achievements.reduce((spriteTotal, achievement) => spriteTotal
+      + Number((characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true) && values[achievement.id]), 0);
   }, 0);
   const itemGroups = useMemo(() => {
     if (!groupByCode) return [];
@@ -460,7 +473,7 @@ export default function Home() {
     </section>}
 
     <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
-    <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalogView.length}</b><small>{new Set(catalogView.map((sprite) => sprite.code)).size} códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalogView.length}</i></b><small>{Math.round(owned / catalogView.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {catalogView.length * 3}</i></b><small>{completed} variantes com 3 conquistas</small></article></section>
+    <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalogView.length}</b><small>{new Set(catalogView.map((sprite) => sprite.code)).size} códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalogView.length}</i></b><small>{Math.round(owned / catalogView.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {availableAchievementCount}</i></b><small>{completed} sprites com conquistas completas</small></article></section>
     <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">{editingProgress ? 'Modo de edição ativo. Atualize suas marcações e conclua quando terminar.' : 'Visualize sua coleção. Para alterar as marcações, entre no modo de edição.'}</p></div><div className="progress-actions"><button className="edit-progress" onClick={toggleProgressEditing}>{editingProgress ? 'Concluir edição' : 'Editar progresso'}</button><button className="reset" onClick={reset}>Zerar progresso</button></div></section>
     <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="no-battle">Sem vitória battle royale</option><option value="complete">3 conquistas completas</option></select><label className="group-toggle"><input type="checkbox" checked={groupByCode} onChange={(event) => setGroupByCode(event.target.checked)} />Agrupar por código</label></div>
     <section className={`list ${editingProgress ? 'is-editing-progress' : ''} ${groupByCode ? 'is-grouped' : ''}`}>
@@ -474,11 +487,13 @@ export default function Home() {
       const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
       const spriteId = sprite.spriteId;
       const spriteData = characteristics[spriteId];
+      const applicableAchievements = achievements.filter((achievement) => spriteData?.achievements[achievement.id] ?? true);
+      const isComplete = applicableAchievements.length > 0 && applicableAchievements.every((achievement) => values[achievement.id]);
       const spriteStatus = !values.owned
         ? 'status-not-owned'
-        : values.level5 && values.matchCapture && values.battleRoyaleWin
+        : isComplete
           ? 'status-complete'
-          : !values.battleRoyaleWin
+          : (spriteData?.achievements.battleRoyaleWin ?? true) && !values.battleRoyaleWin
             ? 'status-missing-victory'
             : 'status-owned-incomplete';
       const imageUrl = spriteData?.imagePath && supabase
@@ -488,8 +503,8 @@ export default function Home() {
         <SpriteThumbnail src={imageUrl} alt={sprite.name} />
         <div className="sprite-id">{sprite.code}</div><div className="sprite-name"><strong>{sprite.name}</strong><span>{values.owned ? 'VARIANTE POSSUÍDA' : 'AINDA NÃO POSSUÍDA'}</span><div className="characteristics">{spriteData?.family && <span className="family-tag">{spriteData.family}</span>}{spriteData?.rarity && <span className="rarity-tag">{spriteData.rarity}</span>}{spriteData?.directFromVault && <span className="vault-tag">Direto do Cofre</span>}</div></div>
         <label className="own"><input type="checkbox" disabled={!editingProgress} checked={values.owned} onChange={(event) => update(spriteId, 'owned', event.target.checked)}/><span>Tenho</span></label>
-        <div className="achievements">{achievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" disabled={!editingProgress} checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
-        {values.level5 && values.matchCapture && values.battleRoyaleWin && <span className="complete">✓ COMPLETO</span>}
+        <div className="achievements">{applicableAchievements.map((achievement) => <label key={achievement.id} title={achievement.id === 'matchCapture' ? 'Capturado do sprite gerado durante a própria partida' : undefined} className={values[achievement.id] ? 'ach active' : 'ach'}><input type="checkbox" disabled={!editingProgress} checked={values[achievement.id]} onChange={(event) => update(spriteId, achievement.id, event.target.checked)}/>{achievement.label}</label>)}</div>
+        {isComplete && <span className="complete">✓ COMPLETO</span>}
       </article>;
   }
 }

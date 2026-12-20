@@ -36,6 +36,7 @@ insert into public.rarities (id, name, sort_order) values
   ('gelatinous', 'Gelatinoso', 20),
   ('epic', 'Épico', 30),
   ('legendary', 'Lendário', 40),
+  ('mythic', 'Mítico', 45),
   ('infinite', 'Infinito', 50)
 on conflict (id) do update set name = excluded.name, sort_order = excluded.sort_order;
 
@@ -47,6 +48,9 @@ create table if not exists public.sprites (
   family_id text references public.sprite_families(id) on delete set null,
   rarity_id text references public.rarities(id) on delete set null,
   direct_from_vault boolean not null default false,
+  has_battle_royale_win boolean not null default true,
+  has_match_capture boolean not null default true,
+  has_level_5 boolean not null default true,
   image_path text,
   created_at timestamptz not null default now(),
   constraint sprites_collection_code_name_unique unique (collection_id, code, name)
@@ -77,8 +81,8 @@ grant select on public.collections, public.sprites to anon, authenticated;
 grant select on public.sprite_families to anon, authenticated;
 grant select on public.rarities to anon, authenticated;
 grant select, insert, update on public.player_progress to authenticated;
-grant update (name, rarity_id, direct_from_vault, image_path) on public.sprites to authenticated;
-grant update (name, family_id, rarity_id, direct_from_vault, image_path) on public.sprites to authenticated;
+grant update (name, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path) on public.sprites to authenticated;
+grant update (name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path) on public.sprites to authenticated;
 revoke all on public.player_progress from anon;
 
 -- Catálogos são públicos para leitura; somente o proprietário do projeto
@@ -187,6 +191,18 @@ on conflict (id) do update set
   collection_id = excluded.collection_id,
   code = excluded.code,
   name = excluded.name;
+
+insert into public.sprites (id, collection_id, code, name, rarity_id) values
+  ('080-Pimento', 'fortnite-infinito-temporada-1', '080', 'Pimento', 'rare'),
+  ('080-Pimento Infinito', 'fortnite-infinito-temporada-1', '080', 'Pimento Infinito', 'infinite'),
+  ('081-Pompom', 'fortnite-infinito-temporada-1', '081', 'Pompom', 'epic'),
+  ('081-Pompom Infinito', 'fortnite-infinito-temporada-1', '081', 'Pompom Infinito', 'infinite'),
+  ('082-Nevuxo', 'fortnite-infinito-temporada-1', '082', 'Nevuxo', 'legendary'),
+  ('082-Nevuxo Infinito', 'fortnite-infinito-temporada-1', '082', 'Nevuxo Infinito', 'infinite'),
+  ('083-Bugado', 'fortnite-infinito-temporada-1', '083', 'Bugado', 'mythic'),
+  ('083-Bugado Infinito', 'fortnite-infinito-temporada-1', '083', 'Bugado Infinito', 'infinite')
+on conflict (id) do update set
+  rarity_id = coalesce(public.sprites.rarity_id, excluded.rarity_id);
 
 update public.sprites
 set family_id = 'water-elemental'

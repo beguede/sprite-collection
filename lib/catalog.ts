@@ -7,7 +7,11 @@ export const catalog: Sprite[] = [
 {code:'011',name:'Elemental do Ponto Zero',initiallyOwned:false},{code:'011',name:'Elemental do Ponto Zero Dourado',initiallyOwned:false},{code:'011',name:'Elemental do Pato Zero',initiallyOwned:false},{code:'011',name:'Elemental do Ponto Zero Gelatinoso',initiallyOwned:false},{code:'011',name:'Elemental do Ponto Zero Galáctico',initiallyOwned:false},{code:'011',name:'Elemental Cubico do Ponto Zero',initiallyOwned:false},{code:'011',name:'Elemental do Ponto Zero Gema',initiallyOwned:false},{code:'011',name:'Elemental do Ponto Zero Metalizado',initiallyOwned:false},
 {code:'014',name:'Elemental do Aura',initiallyOwned:false},{code:'014',name:'Elemental do Aura Dourado',initiallyOwned:false},{code:'014',name:'Elemental do Aura Gelatinoso',initiallyOwned:false},{code:'014',name:'Elemental do Aura Galáctico',initiallyOwned:false},{code:'014',name:'Elemental do Aura de Gema',initiallyOwned:false},
 {code:'017',name:'Elemental de Ar',initiallyOwned:false},{code:'017',name:'Elemental de Ar Dourado',initiallyOwned:false},{code:'017',name:'Elemental de Ar Gelatinoso',initiallyOwned:false},{code:'017',name:'Elemental de Ar Galáctico',initiallyOwned:false},{code:'017',name:'Elemental de Ar Metalizado',initiallyOwned:false},
-{code:'018',name:'Elemental dos Sete',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Dourado',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Gelatinoso',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Galáctico',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Metalizado',initiallyOwned:false}
+{code:'018',name:'Elemental dos Sete',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Dourado',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Gelatinoso',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Galáctico',initiallyOwned:false},{code:'018',name:'Elemental dos Sete Metalizado',initiallyOwned:false},
+{code:'080',name:'Pimento',initiallyOwned:false},{code:'080',name:'Pimento Infinito',initiallyOwned:false},
+{code:'081',name:'Pompom',initiallyOwned:false},{code:'081',name:'Pompom Infinito',initiallyOwned:false},
+{code:'082',name:'Nevuxo',initiallyOwned:false},{code:'082',name:'Nevuxo Infinito',initiallyOwned:false},
+{code:'083',name:'Bugado',initiallyOwned:false},{code:'083',name:'Bugado Infinito',initiallyOwned:false}
 ];
 
 export function getDefaultSpriteName(code: string): string | undefined {
