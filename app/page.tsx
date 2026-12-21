@@ -13,6 +13,8 @@ import { normalizeSearchText } from '@/lib/search';
 type Progress = { owned: boolean; matchCapture: boolean; battleRoyaleWin: boolean; level5: boolean };
 type AchievementId = 'level5' | 'matchCapture' | 'battleRoyaleWin';
 type AchievementAvailability = Record<AchievementId, boolean>;
+type CollectionFilter = 'owned' | 'level5' | 'battleRoyaleWin' | 'matchCapture' | 'directFromVault';
+type CollectionFilters = { all: boolean } & Record<CollectionFilter, boolean>;
 type Store = Record<string, Progress>;
 type CatalogEntry = { spriteId: string; code: string; name: string; initiallyOwned: boolean };
 type SpriteCharacteristics = { rarity: string | null; family: string | null; directFromVault: boolean; imagePath: string | null; achievements: AchievementAvailability };
@@ -145,7 +147,14 @@ export default function Home() {
   const [syncAttempt, setSyncAttempt] = useState(0);
   const [pendingImport, setPendingImport] = useState<Store | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [collectionFilters, setCollectionFilters] = useState<CollectionFilters>({
+    all: true,
+    owned: false,
+    level5: false,
+    battleRoyaleWin: false,
+    matchCapture: false,
+    directFromVault: false,
+  });
   const [groupByCode, setGroupByCode] = useState(false);
   const [editingProgress, setEditingProgress] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -375,14 +384,20 @@ export default function Home() {
   const catalogDefaults = useMemo(() => createInitialProgress(catalogEntries), [catalogEntries]);
   const items = useMemo(() => catalogView.filter((sprite) => {
     const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
+    const spriteData = characteristics[sprite.spriteId];
     const match = normalizeSearchText(`${sprite.code} ${sprite.name}`).includes(normalizeSearchText(query.trim()));
-    return match && (filter === 'all'
-      || (filter === 'owned' && values.owned)
-      || (filter === 'missing' && !values.owned)
-      || (filter === 'no-battle' && characteristics[sprite.spriteId]?.achievements.battleRoyaleWin !== false && !values.battleRoyaleWin)
-      || (filter === 'complete' && achievements.some((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true)
-        && achievements.filter((achievement) => characteristics[sprite.spriteId]?.achievements[achievement.id] ?? true).every((achievement) => values[achievement.id])));
-  }), [catalogView, query, filter, progress, catalogDefaults, characteristics]);
+    const hasAchievementFilter = collectionFilters.level5 || collectionFilters.battleRoyaleWin || collectionFilters.matchCapture;
+    const matchesAchievementCombination = !hasAchievementFilter
+      || ((spriteData?.achievements.level5 === false || values.level5 === collectionFilters.level5)
+        && (spriteData?.achievements.battleRoyaleWin === false || values.battleRoyaleWin === collectionFilters.battleRoyaleWin)
+        && (spriteData?.achievements.matchCapture === false || values.matchCapture === collectionFilters.matchCapture));
+    const matchesFilters = collectionFilters.all || (
+      (!collectionFilters.owned || values.owned)
+      && matchesAchievementCombination
+      && (!collectionFilters.directFromVault || (spriteData?.directFromVault ?? false))
+    );
+    return match && matchesFilters;
+  }), [catalogView, query, collectionFilters, progress, catalogDefaults, characteristics]);
   const owned = catalogView.filter((sprite) => (progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId]).owned).length;
   const completed = catalogView.filter((sprite) => {
     const values = progress[sprite.spriteId] ?? catalogDefaults[sprite.spriteId];
@@ -408,6 +423,16 @@ export default function Home() {
       ...previous,
       [spriteId]: { ...(previous[spriteId] ?? { owned: false, matchCapture: false, battleRoyaleWin: false, level5: false }), [field]: value },
     }));
+  }
+
+  function toggleCollectionFilter(filterId: 'all' | CollectionFilter) {
+    setCollectionFilters((previous) => {
+      if (filterId === 'all') return { all: !previous.all, owned: false, level5: false, battleRoyaleWin: false, matchCapture: false, directFromVault: false };
+      const next = { ...previous, all: false, [filterId]: !previous[filterId] };
+      const anySelected = Object.entries(next).some(([key, selected]) => key !== 'all' && selected);
+      if (!anySelected) return { all: true, owned: false, level5: false, battleRoyaleWin: false, matchCapture: false, directFromVault: false };
+      return next;
+    });
   }
 
   function reset() {
@@ -475,7 +500,17 @@ export default function Home() {
     <section className="hero"><div><p className="eyebrow">SUA COLEÇÃO. SUA EVOLUÇÃO.</p><h1>Domine sua<br/><em>coleção.</em></h1><p className="intro">Registre suas variantes, acompanhe as três conquistas e veja seu progresso crescer.</p></div><div className="hero-symbol">✧</div></section>
     <section className="stats"><article><span>VARIANTES NO CATÁLOGO</span><b>{catalogView.length}</b><small>{new Set(catalogView.map((sprite) => sprite.code)).size} códigos de Elementais</small></article><article><span>VARIANTES POSSUÍDAS</span><b>{owned}<i> / {catalogView.length}</i></b><small>{Math.round(owned / catalogView.length * 100)}% da coleção</small></article><article><span>CONQUISTAS REGISTRADAS</span><b>{count}<i> / {availableAchievementCount}</i></b><small>{completed} sprites com conquistas completas</small></article></section>
     <section className="collection-head"><div><p className="eyebrow">CATÁLOGO</p><h2>Minha coleção</h2><p className="muted">{editingProgress ? 'Modo de edição ativo. Atualize suas marcações e conclua quando terminar.' : 'Visualize sua coleção. Para alterar as marcações, entre no modo de edição.'}</p></div><div className="progress-actions"><button className="edit-progress" onClick={toggleProgressEditing}>{editingProgress ? 'Concluir edição' : 'Editar progresso'}</button><button className="reset" onClick={reset}>Zerar progresso</button></div></section>
-    <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as variantes</option><option value="owned">Já possuo</option><option value="missing">Ainda não tenho</option><option value="no-battle">Sem vitória battle royale</option><option value="complete">3 conquistas completas</option></select><label className="group-toggle"><input type="checkbox" checked={groupByCode} onChange={(event) => setGroupByCode(event.target.checked)} />Agrupar por código</label></div>
+    <div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por código ou nome..."/><label className="group-toggle"><input type="checkbox" checked={groupByCode} onChange={(event) => setGroupByCode(event.target.checked)} />Agrupar por código</label></div>
+    <fieldset className="collection-filters">
+      <legend>Filtrar por</legend>
+      <label className={collectionFilters.all ? 'is-selected' : ''}><input type="checkbox" checked={collectionFilters.all} onChange={() => toggleCollectionFilter('all')} />Todos</label>
+      <label className={collectionFilters.all ? 'is-disabled' : ''}><input type="checkbox" checked={collectionFilters.owned} disabled={collectionFilters.all} onChange={() => toggleCollectionFilter('owned')} />Tenho</label>
+      <label className={collectionFilters.all ? 'is-disabled' : ''}><input type="checkbox" checked={collectionFilters.directFromVault} disabled={collectionFilters.all} onChange={() => toggleCollectionFilter('directFromVault')} />Direto do Cofre</label>
+      <label className={collectionFilters.all ? 'is-disabled' : ''}><input type="checkbox" checked={collectionFilters.level5} disabled={collectionFilters.all} onChange={() => toggleCollectionFilter('level5')} />👑 Nv. 5</label>
+      <label className={collectionFilters.all ? 'is-disabled' : ''}><input type="checkbox" checked={collectionFilters.matchCapture} disabled={collectionFilters.all} onChange={() => toggleCollectionFilter('matchCapture')} />1️⃣ Partida</label>
+      <label className={collectionFilters.all ? 'is-disabled' : ''}><input type="checkbox" checked={collectionFilters.battleRoyaleWin} disabled={collectionFilters.all} onChange={() => toggleCollectionFilter('battleRoyaleWin')} />Royale</label>
+      <small className="collection-filter-hint">Conquistas marcadas formam uma combinação exata; as desmarcadas ficam sem marcação.</small>
+    </fieldset>
     <section className={`list ${editingProgress ? 'is-editing-progress' : ''} ${groupByCode ? 'is-grouped' : ''}`}>
       {groupByCode ? itemGroups.map(([code, group]) => <div className="sprite-code-group" key={code}><h3><span>{code}</span><strong>{getDefaultSpriteName(code) ?? characteristics[group[0]?.spriteId]?.family ?? group[0]?.name}</strong><small>{group.length} {group.length === 1 ? 'variante' : 'variantes'}</small></h3><div className="sprite-group-items">{group.map((sprite) => renderSprite(sprite))}</div></div>) : items.map((sprite) => renderSprite(sprite))}
       {items.length === 0 && <div className="empty">Nenhuma variante encontrada.</div>}
