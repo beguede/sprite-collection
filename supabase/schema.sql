@@ -53,9 +53,12 @@ create table if not exists public.sprites (
   has_match_capture boolean not null default true,
   has_level_5 boolean not null default true,
   image_path text,
+  exit_date date,
   created_at timestamptz not null default now(),
   constraint sprites_collection_code_name_unique unique (collection_id, code, name)
 );
+
+alter table public.sprites add column if not exists exit_date date;
 
 create table if not exists public.player_progress (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -82,8 +85,8 @@ grant select on public.collections, public.sprites to anon, authenticated;
 grant select on public.sprite_families to anon, authenticated;
 grant select on public.rarities to anon, authenticated;
 grant select, insert, update on public.player_progress to authenticated;
-grant update (name, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path) on public.sprites to authenticated;
-grant update (name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path) on public.sprites to authenticated;
+grant update (name, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path, exit_date) on public.sprites to authenticated;
+grant update (name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path, exit_date) on public.sprites to authenticated;
 revoke all on public.player_progress from anon;
 
 -- Catálogos são públicos para leitura; somente o proprietário do projeto

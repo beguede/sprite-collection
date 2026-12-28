@@ -20,6 +20,7 @@ type Sprite = {
   has_match_capture: boolean;
   has_level_5: boolean;
   image_path: string | null;
+  exit_date: string | null;
 };
 type Rarity = { id: string; name: string; sort_order: number };
 type Family = { id: string; name: string };
@@ -73,7 +74,7 @@ export default function AdminPage() {
     let active = true;
     setLoading(true);
     Promise.all([
-      supabase.from('sprites').select('id, code, name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path').order('code').order('name'),
+      supabase.from('sprites').select('id, code, name, family_id, rarity_id, direct_from_vault, has_battle_royale_win, has_match_capture, has_level_5, image_path, exit_date').order('code').order('name'),
       supabase.from('rarities').select('id, name, sort_order').order('sort_order').order('name'),
       supabase.from('sprite_families').select('id, name').order('name'),
     ]).then(([spriteResult, rarityResult, familyResult]) => {
@@ -119,6 +120,7 @@ export default function AdminPage() {
       has_match_capture: sprite.has_match_capture,
       has_level_5: sprite.has_level_5,
       image_path: sprite.image_path?.trim() || null,
+      exit_date: sprite.exit_date || null,
     }).eq('id', sprite.id);
     if (error) setSaveError(`${sprite.name}: ${error.message}`);
     else setSavedId(sprite.id);
@@ -134,7 +136,7 @@ export default function AdminPage() {
     <section className="admin-heading">
       <p className="eyebrow">CATÁLOGO</p>
     <h1>Sprites e características</h1>
-      <p className="muted">Corrija nomes, escolha a raridade e atualize as características e imagens.</p>
+      <p className="muted">Corrija nomes, atualize características, imagens e a data de saída de cada sprite.</p>
     </section>
 
     {!supabase ? <section className="admin-notice"><strong>Supabase não configurado</strong><p>Defina as variáveis de ambiente e publique novamente.</p></section>
@@ -163,6 +165,7 @@ export default function AdminPage() {
                 <label className="admin-name-field">Nome do sprite<input value={sprite.name} onChange={(event) => edit(sprite.id, { name: event.target.value })} /></label>
                 <label className="admin-family-field">Família<select value={sprite.family_id ?? ''} onChange={(event) => edit(sprite.id, { family_id: event.target.value || null })}><option value="">Sem família</option>{families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}</select></label>
                 <label className="admin-rarity-field">Raridade<select value={sprite.rarity_id ?? ''} onChange={(event) => edit(sprite.id, { rarity_id: event.target.value || null })}><option value="">Sem raridade</option>{rarities.map((rarity) => <option key={rarity.id} value={rarity.id}>{rarity.name}</option>)}</select></label>
+                <label className="admin-exit-date-field">Data de Saída<input type="date" value={sprite.exit_date ?? ''} onChange={(event) => edit(sprite.id, { exit_date: event.target.value || null })} /></label>
                 <label className="vault-checkbox"><input type="checkbox" checked={sprite.direct_from_vault} onChange={(event) => edit(sprite.id, { direct_from_vault: event.target.checked })} />Direto do Cofre</label>
                 <label className="admin-image-path-field">Caminho da imagem<input value={sprite.image_path ?? ''} onChange={(event) => edit(sprite.id, { image_path: event.target.value || null })} placeholder={`sprites/${sprite.code}/nome-do-sprite.webp`} /></label>
                 <div className="admin-achievement-config">
